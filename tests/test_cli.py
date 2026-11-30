@@ -448,6 +448,18 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0, stderr)
             self.assertEqual(stdout.strip(), __version__)
 
+    def test_help_prints_detailed_docs(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+
+            code, stdout, stderr = self.run_cli(["help"], home=home)
+
+            self.assertEqual(code, 0, stderr)
+            self.assertIn("run Claude Code against third-party or local providers", stdout)
+            self.assertIn("--auto-compact-window", stdout)
+            self.assertIn("value - 33000", stdout)
+            self.assertIn("shared context pool", stdout)
+
     @unittest.skipIf(os.name == "nt", "fake installer is a POSIX shell script")
     def test_upgrade_runs_downloaded_installer_and_reports_new_version(self):
         with TemporaryDirectory() as temp:

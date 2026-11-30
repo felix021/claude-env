@@ -86,7 +86,7 @@ claude-env add glm \
 
 如果省略 `--url` 或 `--token`，命令会交互式询问；Token 输入不会回显。如果省略 `--model`，命令也会询问默认模型；直接回车表示不设置默认模型，运行时使用 Provider 自己的默认模型选择。默认模型保存在 `env/settings.<name>.json` 的 `model` 字段中。
 
-如果 Provider 的实际上下文窗口比 Claude Code 假设的小（例如本地 llama.cpp 部署的小上下文模型），可以加 `--auto-compact-window` 设置 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，让自动压缩（auto-compact）提前触发，避免超出 Provider 的上下文上限：
+如果 Provider 的实际上下文窗口比 Claude Code 假设的小（例如本地部署的小上下文模型），可以加 `--auto-compact-window` 设置 `CLAUDE_CODE_AUTO_COMPACT_WINDOW`，让自动压缩（auto-compact）提前触发，避免超出 Provider 的上下文上限：
 
 ```bash
 claude-env add glm \
@@ -95,7 +95,11 @@ claude-env add glm \
   --auto-compact-window 118784
 ```
 
-这个值直接填 Provider 的最大上下文（max ctx）即可，不需要为压缩摘要的输出预留余量：Claude Code 内部会从该窗口预留 autocompact buffer（实测约 33k token，固定值、不随窗口大小变化），并在到达上限之前触发压缩。注意该设置的优先级高于会话内的 `/autocompact` 命令；要调整请运行 `claude-env update <name> --auto-compact-window <tokens>`。
+`--auto-compact-window` 的值应填 Provider 的**实际单会话上下文窗口**（每个会话能用的上限），不要填小、也不用手动为压缩摘要预留余量。它的语义是「上下文天花板」：Claude Code 会把有效上下文窗口钳制到 `min(模型默认窗口, 该值)`，并在会话接近 `该值 − 33000` 时触发自动压缩——这 33000 token 是 Claude Code 内部固定的 buffer（约 20000 输出预留 + 13000 缓冲），不随窗口大小变化。举例：填 131072 时约在 98072 压缩；填 102400 时约在 69400 压缩。
+
+如果 Provider 用共享上下文池服务多个并发会话，注意区分「总上下文」和「单会话窗口」，这里应填后者（单会话能用的上限）。填小了的后果是压缩提前、白白浪费可用上下文；填大了则 Provider 会在压缩介入前就溢出报错。
+
+另外该设置的优先级高于会话内的 `/autocompact` 命令；要调整请运行 `claude-env update <name> --auto-compact-window <tokens>`。更完整的说明见 `claude-env help`。
 
 查看配置:
 

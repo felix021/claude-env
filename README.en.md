@@ -86,7 +86,7 @@ claude-env add glm \
 
 If `--url` or `--token` is omitted, the command prompts interactively. Token input is hidden. If `--model` is omitted, the command also asks for an optional default model; press Enter to leave it unset and use the provider's own default model selection at runtime. The default model is stored in the `model` field of `env/settings.<name>.json`.
 
-If the provider's real context window is smaller than what Claude Code assumes (for example a small-context model served locally through llama.cpp), add `--auto-compact-window` to set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` so auto-compact triggers early enough to stay under the provider's context limit:
+If the provider's real context window is smaller than what Claude Code assumes (for example a small-context model served locally), add `--auto-compact-window` to set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` so auto-compact triggers early enough to stay under the provider's context limit:
 
 ```bash
 claude-env add glm \
@@ -95,7 +95,11 @@ claude-env add glm \
   --auto-compact-window 118784
 ```
 
-Set this to the provider's hard max context size as-is; there is no need to reserve room for the compact summary: Claude Code keeps its own autocompact buffer (about 33k tokens in practice, a fixed amount independent of the window size) and compacts before the limit is reached. Note this setting takes precedence over the in-session `/autocompact` command; to change it, run `claude-env update <name> --auto-compact-window <tokens>`.
+Set this to the provider's real per-session context window (the ceiling each session may fill) — don't set it lower, and don't reserve room for the compact summary yourself. It acts as the context ceiling: Claude Code clamps the effective window to `min(model's assumed window, this value)` and auto-compacts when the session approaches `value − 33000`. Those 33000 tokens are a fixed internal buffer (~20000 output reserve + ~13000 buffer) that does not scale with the window. For example, 131072 compacts at ~98072, while 102400 compacts at ~69400.
+
+If the provider serves several concurrent sessions from a shared context pool, use the per-session limit, not the pool total. Setting it too low makes auto-compact fire early and wastes usable context; setting it too high lets the provider overflow before compaction can help.
+
+This setting also takes precedence over the in-session `/autocompact` command; to change it, run `claude-env update <name> --auto-compact-window <tokens>`. See `claude-env help` for the full rundown.
 
 List profiles:
 

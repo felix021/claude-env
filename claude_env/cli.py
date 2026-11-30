@@ -52,9 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         metavar="TOKENS",
         help=(
-            "set env.CLAUDE_CODE_AUTO_COMPACT_WINDOW to the provider's hard max context"
-            " size in tokens; no need to reserve room for the compact summary, Claude"
-            " Code keeps its own buffer and compacts before the limit"
+            "set CLAUDE_CODE_AUTO_COMPACT_WINDOW to the provider's real per-session"
+            " context window in tokens. Claude Code reserves ~20000 output + ~13000"
+            " buffer and auto-compacts at window-33000, so set it to the real window,"
+            " not lower (a smaller value compacts early). See `claude-env help`"
         ),
     )
     add.add_argument("--yolo", action="store_true", help="also create a yolo shortcut (--dangerously-skip-permissions)")
@@ -79,7 +80,13 @@ def build_parser() -> argparse.ArgumentParser:
     model_group.add_argument("--no-model", action="store_true", help="clear the default model")
     window_group = update.add_mutually_exclusive_group()
     window_group.add_argument(
-        "--auto-compact-window", type=int, metavar="TOKENS", help="set the auto-compact window"
+        "--auto-compact-window",
+        type=int,
+        metavar="TOKENS",
+        help=(
+            "set the auto-compact window (the per-session context ceiling;"
+            " auto-compact fires at window-33000)"
+        ),
     )
     window_group.add_argument(
         "--no-auto-compact-window",
@@ -99,6 +106,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     version_cmd = subparsers.add_parser("version", help="print claude-env version")
     version_cmd.set_defaults(handler=handle_version)
+
+    help_cmd = subparsers.add_parser("help", help="show detailed usage documentation")
+    help_cmd.set_defaults(handler=handle_help)
 
     upgrade_cmd = subparsers.add_parser(
         "upgrade", help="upgrade claude-env to the latest version"
@@ -472,6 +482,79 @@ def handle_list(args: argparse.Namespace) -> int:
 
 def handle_version(args: argparse.Namespace) -> int:
     print(__version__)
+    return 0
+
+
+HELP_TEXT = """\
+claude-env — run Claude Code against third-party or local providers
+
+claude-env manages named provider profiles. Each profile stores a base URL,
+auth token, optional default model, and optional auto-compact window in
+~/.config/claude-env/env/settings.<name>.json, and exposes a `claude-<name>`
+wrapper that launches Claude Code with `--settings <that file>`.
+
+Commands
+
+  claude-env add <name> [--url URL] [--token TOKEN] [--model MODEL]
+                        [--auto-compact-window TOKENS] [--yolo] [-y]
+      Create (or overwrite) a provider profile and its wrapper. Missing
+      --url/--token/--model are prompted interactively.
+
+  claude-env add-yolo <name>
+      Add a `claude-<name>-yolo` wrapper that runs Claude Code with
+      --dangerously-skip-permissions for an existing profile.
+
+  claude-env run <name> [claude args...]
+      Run Claude Code with the named provider (what the wrapper does).
+
+  claude-env update <name> [--url URL] [--token TOKEN]
+                          [--model MODEL | --no-model]
+                          [--auto-compact-window TOKENS | --no-auto-compact-window]
+      Change only the fields you pass; never prompts.
+
+  claude-env remove <name>     (aliases: rm, delete, del)
+  claude-env list              (auth tokens are redacted)
+  claude-env version
+  claude-env upgrade [--version VERSION]
+
+--auto-compact-window
+
+This sets the environment variable CLAUDE_CODE_AUTO_COMPACT_WINDOW, which
+tells Claude Code how large a context window it may fill for this provider.
+
+How Claude Code uses it (measured against Claude Code v2.1.294):
+
+  * The value is a ceiling, not a "keep" amount. Claude Code clamps the
+    effective context window to min(model's assumed window, this value).
+  * Auto-compact fires when the session approaches  value - 33000  tokens:
+        - 20000  reserved for the assistant's output (maxOutputTokens)
+        - 13000  a fixed buffer Claude Code keeps before the ceiling
+  * So a value of 131072 compacts at ~98072; 102400 compacts at ~69400.
+
+Choosing the value:
+
+  * Set it to the provider's real per-session context window. If the
+    provider serves several concurrent sessions from a shared context pool,
+    use the per-session limit, not the pool total.
+  * Do NOT set it lower than the real window: a smaller value makes
+    auto-compact fire earlier and wastes usable context.
+  * Do NOT set it higher than the real window either: the provider will
+    error on overflow before auto-compact can help.
+
+Examples:
+
+  claude-env add local --url http://127.0.0.1:18080 --token dummy \\
+      --auto-compact-window 131072
+
+  claude-env update local --auto-compact-window 131072
+  claude-env update local --no-auto-compact-window   # clear it
+
+Note: the value takes precedence over the in-session /autocompact command.
+"""
+
+
+def handle_help(args: argparse.Namespace) -> int:
+    print(HELP_TEXT)
     return 0
 
 
